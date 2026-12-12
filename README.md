@@ -43,14 +43,6 @@ git pull
 
 Windows では `git pull` の後に `.\install.ps1 --skip-agent-browser` を実行します。
 
-## 待機設定
-
-待機の最短値と既定値を 120 秒に上書きします。`AGENTS.md` で、残り時間を見積もれる場合はその2倍を待機時間に指定し、見積もれない場合は既定値を明示するよう指示します。
-
-(この指示は Yuichi Uemura 氏の『[AstraでSubagent利用するとUsage消費ペースが激しすぎる問題への対策](https://x.com/u1/status/2096890699883123119)』を参考にさせていただきました。貴重な知見の共有に感謝します。)
-
-`model-instructions-long-waits.md` は組み込みの基本指示全体を置き換えます。定期報告を意味のある進捗報告に絞り、作業が進められない間の長時間待機を許容します。Codex の更新時は [上流プロンプト](UPSTREAM.md) との互換性を確認してください。
-
 ## Computer Use（任意）
 
 次を実行します。
@@ -73,4 +65,3 @@ uv run --no-project --with tomlkit==0.15.1 python -m unittest -v
 
 - [LICENSE](LICENSE) — Apache License 2.0
 - [NOTICE](NOTICE) — 著作権・帰属表示
-- [UPSTREAM.md](UPSTREAM.md) — 上流資料と由来

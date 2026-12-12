@@ -80,6 +80,10 @@ def target_dir(argument: Path | None) -> Path:
     return Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser().resolve()
 
 
+def is_managed_model_override(value: object, path: Path) -> bool:
+    return isinstance(value, str) and Path(value).expanduser().resolve() == path.resolve()
+
+
 def read_source(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8")
@@ -225,7 +229,7 @@ def run_agent_browser_install() -> str:
 
 def install(args: argparse.Namespace) -> int:
     source = source_dir()
-    required = [source / "config.toml", source / "AGENTS.md", source / "model-instructions-long-waits.md"]
+    required = [source / "config.toml", source / "AGENTS.md"]
     missing = [path.name for path in required if not path.is_file()]
     if missing:
         raise InstallerError(f"missing source file(s): {', '.join(missing)}")
@@ -234,18 +238,19 @@ def install(args: argparse.Namespace) -> int:
     home = target_dir(args.codex_home)
     config_path = home / "config.toml"
     agents_path = home / "AGENTS.md"
-    model_path = home / "model-instructions-long-waits.md"
+    legacy_model_path = home / "model-instructions-long-waits.md"
 
     # Validate local files and compute the merge before installing dependencies.
     existing_config = load_existing_config(config_path)
     existing_agents = agents_path.read_text(encoding="utf-8") if agents_path.exists() else None
+    remove_legacy_model = legacy_model_path.is_file() and existing_config is not None and is_managed_model_override(existing_config.get("model_instructions_file"), legacy_model_path)
     agents = update_agents(existing_agents, read_source(required[1]))
-    model = read_source(required[2])
     config = merged_config(source_config, existing_config)
+    if is_managed_model_override(config.get("model_instructions_file"), legacy_model_path):
+        del config["model_instructions_file"]
     if is_windows():
         for key, value in WINDOWS_CONFIG_OVERRIDES.items():
             config[key] = value
-    config["model_instructions_file"] = str(model_path)
 
     if args.dry_run:
         print(f"dry-run: validated merge into {home}")
@@ -260,11 +265,12 @@ def install(args: argparse.Namespace) -> int:
     if agent_command is not None:
         config["mcp_servers"]["agent-browser"]["command"] = agent_command
 
-    backup = backup_existing([config_path, agents_path, model_path], home, False)
+    backup = backup_existing([config_path, agents_path, *([legacy_model_path] if remove_legacy_model else [])], home, False)
     try:
         atomic_write(config_path, dumps(config), 0o600)
         atomic_write(agents_path, agents, 0o644)
-        atomic_write(model_path, model, 0o644)
+        if remove_legacy_model:
+            legacy_model_path.unlink()
     except Exception as exc:
         raise InstallerError(f"installation failed after backup {backup}: {exc}") from exc
     print(f"installed Codex settings into {home}")

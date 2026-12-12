@@ -33,7 +33,7 @@ class InstallerTests(unittest.TestCase):
             self.assertIn('# local comment', first['config.toml'])
             self.assertIn('Keep my local guidance.', first['AGENTS.md'])
             self.assertEqual(first['AGENTS.md'].count(install.BEGIN_MARKER), 1)
-            self.assertEqual(config['model_instructions_file'], str(home.resolve() / 'model-instructions-long-waits.md'))
+            self.assertNotIn('model_instructions_file', config)
             if not install.is_windows():
                 self.assertEqual((home / 'config.toml').stat().st_mode & 0o777, 0o600)
             backups = list((home / install.BACKUP_DIR_NAME).glob('*/config.toml'))
@@ -81,6 +81,32 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(config['sandbox_mode'], 'danger-full-access')
             self.assertEqual(config['approval_policy'], 'on-request')
             self.assertEqual(config['approvals_reviewer'], 'auto_review')
+
+    def test_removes_only_managed_legacy_prompt_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            legacy = home / 'model-instructions-long-waits.md'
+            legacy.write_text('managed prompt')
+            (home / 'config.toml').write_text(f'model_instructions_file = "{legacy}"\ncustom_setting = true\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                install.install(self.args(home))
+            config = tomlkit.parse((home / 'config.toml').read_text(encoding="utf-8"))
+            self.assertNotIn('model_instructions_file', config)
+            self.assertTrue(config['custom_setting'])
+            self.assertFalse(legacy.exists())
+            self.assertTrue(list((home / install.BACKUP_DIR_NAME).glob('*/model-instructions-long-waits.md')))
+
+    def test_preserves_custom_model_instructions_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            legacy = home / 'model-instructions-long-waits.md'
+            legacy.write_text('custom prompt')
+            (home / 'config.toml').write_text('model_instructions_file = "/custom/prompt.md"\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                install.install(self.args(home))
+            config = tomlkit.parse((home / 'config.toml').read_text(encoding="utf-8"))
+            self.assertEqual(config['model_instructions_file'], '/custom/prompt.md')
+            self.assertTrue(legacy.exists())
 
     def test_windows_skips_unavailable_fchmod(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(install.os, 'fchmod', None, create=True):
