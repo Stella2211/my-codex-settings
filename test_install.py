@@ -66,6 +66,33 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result['features']['multi_agent_v2']['max_wait_timeout_ms'], 3600000)
         tomlkit.parse(tomlkit.dumps(result))
 
+    def test_install_preserves_mcp_servers_split_across_config(self):
+        original = (
+            '[mcp_servers.local]\ncommand = "local-tool"\n'
+            '[mcp_servers.local.env]\nTOKEN = "fixture-only"\n'
+            '[desktop]\nlocal_setting = true\n'
+            '[mcp_servers.agent-browser]\ncommand = "old-agent-browser"\ntimeout = 30\n'
+            '[projects.fixture]\ntrust_level = "trusted"\n'
+            '[mcp_servers.other]\ncommand = "other-tool"\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            path = home / "config.toml"
+            path.write_text(original, encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                install.install(self.args(home))
+                first = path.read_text(encoding="utf-8")
+                install.install(self.args(home))
+            self.assertEqual(path.read_text(encoding="utf-8"), first)
+            config = tomlkit.parse(first).unwrap()
+            self.assertEqual(config["mcp_servers"], {
+                "local": {"command": "local-tool", "env": {"TOKEN": "fixture-only"}},
+                "agent-browser": {"command": "agent-browser", "args": ["mcp"], "timeout": 30},
+                "other": {"command": "other-tool"},
+            })
+            self.assertTrue(config["desktop"]["local_setting"])
+            self.assertEqual(config["projects"]["fixture"]["trust_level"], "trusted")
+
     def test_browser_uses_resolved_command(self):
         with patch.object(install, 'is_windows', return_value=False), patch.object(install.shutil, 'which', side_effect=lambda name: '/bin/bun' if name == 'bun' else '/bin/agent-browser'), patch.object(install.subprocess, 'run') as run:
             self.assertEqual(install.run_agent_browser_install(), '/bin/agent-browser')
@@ -87,7 +114,7 @@ class InstallerTests(unittest.TestCase):
             home = Path(tmp)
             legacy = home / 'model-instructions-long-waits.md'
             legacy.write_text('managed prompt')
-            (home / 'config.toml').write_text(f'model_instructions_file = "{legacy}"\ncustom_setting = true\n')
+            (home / 'config.toml').write_text(f'model_instructions_file = "{legacy.as_posix()}"\ncustom_setting = true\n')
             with contextlib.redirect_stdout(io.StringIO()):
                 install.install(self.args(home))
             config = tomlkit.parse((home / 'config.toml').read_text(encoding="utf-8"))

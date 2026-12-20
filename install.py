@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tomlkit import TOMLDocument, dumps, load, table
+from tomlkit.container import OutOfOrderTableProxy
 from tomlkit.items import Item, Table, InlineTable
 
 
@@ -115,7 +116,10 @@ def clone_item(value: Item) -> Item:
     return copy.deepcopy(value)
 
 
-def merge_table(destination: Table, source: Table) -> None:
+def merge_table(
+    destination: TOMLDocument | Table | InlineTable | OutOfOrderTableProxy,
+    source: TOMLDocument | Table | InlineTable,
+) -> None:
     for key, source_value in source.items():
         if key not in destination:
             destination[key] = clone_item(source_value)
@@ -128,7 +132,8 @@ def merge_table(destination: Table, source: Table) -> None:
                 replacement.add("enabled", destination_value)
                 destination[key] = replacement
                 destination_value = replacement
-            if isinstance(destination_value, (Table, InlineTable)):
+            # A parent split across several sections can be a live table proxy.
+            if isinstance(destination_value, (Table, InlineTable, OutOfOrderTableProxy)):
                 merge_table(destination_value, source_value)
             else:
                 destination[key] = clone_item(source_value)
